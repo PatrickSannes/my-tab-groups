@@ -1,0 +1,11 @@
+{
+  "naam": {
+    "message": "Mijn tabgroepen"
+  },
+  "uitleg": {
+    "message": "Eén tabgroep tegelijk open. Alle tabs van een groep worden onthouden en komen met één klik terug."
+  },
+  "actie": {
+    "message": "Mijn tabgroepen openen"
+  }
+}
