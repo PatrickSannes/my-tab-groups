@@ -1,214 +1,214 @@
-import { TALEN, kiesTaal } from './talen.js';
-import { nieuweKleur } from './vakken.js';
+import { TEXTS, pickLanguage } from './texts.js';
+import { nextColor } from './groups.js';
 
 const app = document.getElementById('app');
-let T = TALEN[kiesTaal()]; // teksten in de gekozen taal
-let staat = null, scherm = 'vakken', bezig = false, fout = '';
-const uitgeklapt = new Set(), recentOpen = new Set();
-let ingeklapt = new Set(); // open groepen waarvan de paginalijst dicht is; blijft bewaard
+let T = TEXTS[pickLanguage()]; // texts in the chosen language
+let state = null, screen = 'groups', busy = false, error = '';
+const expanded = new Set(), recentOpen = new Set();
+let collapsed = new Set(); // open groups whose page list is collapsed; saved between sessions
 
-async function vraag(type, m = {}) {
+async function send(type, m = {}) {
   const a = await chrome.runtime.sendMessage({ type, ...m });
-  if (!a?.ok) throw new Error(a?.fout || T.geenAntwoord);
+  if (!a?.ok) throw new Error(a?.error || T.noAnswer);
   return a.r;
 }
-async function doe(type, m) {
-  if (bezig) return;
-  bezig = true; fout = '';
-  try { return await vraag(type, m); }
-  catch (e) { fout = T.mislukt + e.message; }
-  finally { bezig = false; await laad(); }
+async function run(type, m) {
+  if (busy) return;
+  busy = true; error = '';
+  try { return await send(type, m); }
+  catch (e) { error = T.failed + e.message; }
+  finally { busy = false; await load(); }
 }
-async function laad() {
-  try { staat = await vraag('toestand'); T = TALEN[staat.taal]; document.documentElement.lang = staat.taal; document.title = T.app; } catch (e) { fout = T.mislukt + e.message; }
-  teken();
+async function load() {
+  try { state = await send('getState'); T = TEXTS[state.lang]; document.documentElement.lang = state.lang; document.title = T.app; } catch (e) { error = T.failed + e.message; }
+  render();
 }
 
-// Zijbalk vanzelf dicht na een tijdje niets doen. Bij de instellingen niet: daar kan een kleurkiezer open staan.
-const RUST = 15000;
-let klok;
-function wakker() {
-  clearTimeout(klok);
-  klok = setTimeout(() => { if (scherm === 'instellingen' || bezig) wakker(); else window.close(); }, RUST);
+// Close the side panel after a while without activity. Not in settings, where a colour picker may be open.
+const IDLE_MS = 15000;
+let idleTimer;
+function resetIdleTimer() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (screen === 'settings' || busy) resetIdleTimer(); else window.close(); }, IDLE_MS);
 }
-for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'scroll', 'input']) addEventListener(e, wakker, { capture: true, passive: true });
-wakker();
+for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'scroll', 'input']) addEventListener(e, resetIdleTimer, { capture: true, passive: true });
+resetIdleTimer();
 
-// Kleine helper: alles als tekst, nooit als HTML, want titels komen van websites.
+// Small helper: everything is inserted as text, never as HTML, because titles come from websites.
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (v === undefined || v === false || v === null) continue;
     if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k === 'kleur') { e.style.setProperty('--k', v); e.style.setProperty('--opk', opKleur(v)); e.style.setProperty('--k2', opKleur(opKleur(v))); }
+    else if (k === 'color') { e.style.setProperty('--group', v); e.style.setProperty('--on-group', textColorOn(v)); e.style.setProperty('--on-button', textColorOn(textColorOn(v))); }
     else if (k === 'value') e.value = v;
     else e.setAttribute(k, v === true ? '' : v);
   }
   e.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
   return e;
 }
-function opKleur(hex) {
+function textColorOn(hex) {
   const f = i => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; };
   const L = .2126 * f(1) + .7152 * f(3) + .0722 * f(5);
   return 1.05 / (L + .05) >= (L + .05) / .054 ? '#ffffff' : '#111111';
 }
-function icoon(pad, t = 16) {
+function icon(path, t = 16) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   for (const [k, v] of Object.entries({ viewBox: '0 0 16 16', width: t, height: t, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) s.setAttribute(k, v);
-  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', pad); s.append(p);
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', path); s.append(p);
   return s;
 }
-const PIJL = 'M6 3l5 5-5 5', KRUIS = 'M4 4l8 8M12 4l-8 8', VERPLAATS = 'M2 5h11M10 2l3 3-3 3M14 11H3M6 8l-3 3 3 3';
-function site(url) { try { return new URL(url).hostname.replace(/^www\./, '') || T.bestand; } catch { return ''; } }
+const ARROW = 'M6 3l5 5-5 5', CROSS = 'M4 4l8 8M12 4l-8 8', MOVE = 'M2 5h11M10 2l3 3-3 3M14 11H3M6 8l-3 3 3 3';
+function site(url) { try { return new URL(url).hostname.replace(/^www\./, '') || T.file; } catch { return ''; } }
 
-function tabLijst(v, extra = '') {
-  if (!v.tabs.length) return el('p', { class: 'leeg' }, T.geenTabs);
-  return el('ul', { class: 'tabs ' + extra, kleur: v.kleur }, v.tabs.map((t, i) => el('li', { class: t.actief ? 'hier' : undefined },
-    el('button', { class: 'tab', title: t.titel, onclick: () => t.tabId ? doe('toon', { tabId: t.tabId }) : doe('open', { vak: v.id, index: i }) },
-      el('b', {}, t.titel || t.url), el('small', {}, site(t.url))),
-    el('span', { class: 'mini', title: T.andereGroep }, icoon(VERPLAATS),
-      el('select', { 'aria-label': T.verplaats(t.titel), onchange: e => doe('verplaats', { van: v.id, naar: e.target.value, tabId: t.tabId, index: i }) },
-        el('option', { value: '' }, T.verplaatsNaar), staat.vakken.filter(x => x.id !== v.id).map(x => el('option', { value: x.id }, x.naam)))),
-    el('button', { class: 'mini', 'aria-label': T.sluit(t.titel), title: T.tabSluiten, onclick: () => doe('sluit', { vak: v.id, tabId: t.tabId, index: i }) }, icoon(KRUIS)))));
+function tabList(v, extra = '') {
+  if (!v.tabs.length) return el('p', { class: 'empty' }, T.noTabs);
+  return el('ul', { class: 'tabs ' + extra, color: v.color }, v.tabs.map((t, i) => el('li', { class: t.active ? 'active' : undefined },
+    el('button', { class: 'tab', title: t.title, onclick: () => t.tabId ? run('show', { tabId: t.tabId }) : run('open', { group: v.id, index: i }) },
+      el('b', {}, t.title || t.url), el('small', {}, site(t.url))),
+    el('span', { class: 'mini', title: T.otherGroup }, icon(MOVE),
+      el('select', { 'aria-label': T.move(t.title), onchange: e => run('move', { from: v.id, to: e.target.value, tabId: t.tabId, index: i }) },
+        el('option', { value: '' }, T.moveTo), state.groups.filter(x => x.id !== v.id).map(x => el('option', { value: x.id }, x.name)))),
+    el('button', { class: 'mini', 'aria-label': T.close(t.title), title: T.closeTab, onclick: () => run('close', { group: v.id, tabId: t.tabId, index: i }) }, icon(CROSS)))));
 }
-function recentLijst(v) {
+function recentList(v) {
   if (!v.recent.length) return null;
-  return el('details', { class: 'recent', open: recentOpen.has(v.id), ontoggle: e => { if (e.target.isConnected) e.target.open ? recentOpen.add(v.id) : recentOpen.delete(v.id); } }, el('summary', {}, T.laatstGesloten(v.recent.length)),
+  return el('details', { class: 'recent', open: recentOpen.has(v.id), ontoggle: e => { if (e.target.isConnected) e.target.open ? recentOpen.add(v.id) : recentOpen.delete(v.id); } }, el('summary', {}, T.recentlyClosed(v.recent.length)),
     el('ul', { class: 'tabs' }, v.recent.map(t => el('li', {},
-      el('button', { class: 'tab', title: T.terugzetten, onclick: () => doe('herstel', { vak: v.id, url: t.url }) }, el('b', {}, t.titel || t.url), el('small', {}, T.klikTerug)),
-      el('button', { class: 'mini', 'aria-label': T.vergeet(t.titel || t.url), title: T.uitLijst, onclick: () => doe('vergeet', { vak: v.id, url: t.url }) }, icoon(KRUIS))))));
+      el('button', { class: 'tab', title: T.restore, onclick: () => run('restore', { group: v.id, url: t.url }) }, el('b', {}, t.title || t.url), el('small', {}, T.clickToRestore)),
+      el('button', { class: 'mini', 'aria-label': T.forget(t.title || t.url), title: T.removeFromList, onclick: () => run('forget', { group: v.id, url: t.url }) }, icon(CROSS))))));
 }
 
-// Een open groep: gekleurd blok met de pagina's eronder.
-function blokOpen(v, nieuwHier) {
-  const dicht = ingeklapt.has(v.id);
+// An open group: a coloured card with its pages below.
+function openCard(v, newTabsHere) {
+  const isCollapsed = collapsed.has(v.id);
   return [
-    el('section', { class: 'nu', kleur: v.kleur },
-      el('div', { class: 'titel' }, el('h1', {}, v.naam),
-        el('button', { class: 'vouw', 'aria-expanded': String(!dicht), 'aria-label': dicht ? T.paginasTonenVan(v.naam) : T.paginasInklappenVan(v.naam), title: dicht ? T.paginasTonen : T.paginasInklappen, onclick: () => {
-          dicht ? ingeklapt.delete(v.id) : ingeklapt.add(v.id);
-          chrome.storage.local.set({ ingeklapt: [...ingeklapt] }); teken();
-        } }, icoon(PIJL, 18))),
-      el('div', { class: 'rij' },
-        el('span', {}, T.tabsOpen(v.tabs.length), nieuwHier && el('small', {}, T.nieuweHier)),
-        el('button', { 'aria-label': T.parkeer(v.naam), onclick: () => doe('parkeer', { vak: v.id }) }, T.parkeren))),
-    !dicht && el('div', { class: 'nuTabs' }, tabLijst(v), recentLijst(v))
+    el('section', { class: 'current-group', color: v.color },
+      el('div', { class: 'title' }, el('h1', {}, v.name),
+        el('button', { class: 'fold', 'aria-expanded': String(!isCollapsed), 'aria-label': isCollapsed ? T.showPagesOf(v.name) : T.collapsePagesOf(v.name), title: isCollapsed ? T.showPages : T.collapsePages, onclick: () => {
+          isCollapsed ? collapsed.delete(v.id) : collapsed.add(v.id);
+          chrome.storage.local.set({ collapsed: [...collapsed] }); render();
+        } }, icon(ARROW, 18))),
+      el('div', { class: 'row' },
+        el('span', {}, T.tabsOpen(v.tabs.length), newTabsHere && el('small', {}, T.newTabsHere)),
+        el('button', { 'aria-label': T.parkGroup(v.name), onclick: () => run('park', { group: v.id }) }, T.park))),
+    !isCollapsed && el('div', { class: 'current-tabs' }, tabList(v), recentList(v))
   ];
 }
-// Een geparkeerde groep: één regel, uit te klappen.
-function regelDicht(v) {
-  const uitgevouwen = uitgeklapt.has(v.id);
-  return el('section', { class: 'vak', kleur: v.kleur },
-    el('div', { class: 'kop' },
-      el('button', { class: 'hoofd', onclick: () => doe('open', { vak: v.id }) },
-        el('span', { class: 'blok' }, String(v.tabs.length)), el('span', { class: 'naam' }, v.naam),
-        el('span', { class: 'staat' }, T.openen)),
-      el('button', { class: 'uitklap', 'aria-expanded': String(uitgevouwen), 'aria-label': T.bekijk(v.naam), title: T.tabsBekijken,
-        onclick: () => { uitgevouwen ? uitgeklapt.delete(v.id) : uitgeklapt.add(v.id); teken(); } }, icoon(PIJL))),
-    uitgevouwen && tabLijst(v), uitgevouwen && recentLijst(v));
+// A parked group: one row that can be expanded.
+function parkedRow(v) {
+  const isExpanded = expanded.has(v.id);
+  return el('section', { class: 'group', color: v.color },
+    el('div', { class: 'head' },
+      el('button', { class: 'main', onclick: () => run('open', { group: v.id }) },
+        el('span', { class: 'count' }, String(v.tabs.length)), el('span', { class: 'name' }, v.name),
+        el('span', { class: 'action' }, T.open)),
+      el('button', { class: 'expand', 'aria-expanded': String(isExpanded), 'aria-label': T.viewTabsOf(v.name), title: T.viewTabs,
+        onclick: () => { isExpanded ? expanded.delete(v.id) : expanded.add(v.id); render(); } }, icon(ARROW))),
+    isExpanded && tabList(v), isExpanded && recentList(v));
 }
 
-function schermVakken() {
-  const open = staat.vakken.filter(v => v.open), n = staat.normaal;
-  const blok = v => blokOpen(v, open.length > 1 && v.id === staat.huidig);
-  const rest = staat.vakken.filter(v => !v.open && !v.boven);
+function groupsScreen() {
+  const open = state.groups.filter(v => v.open), n = state.normal;
+  const card = v => openCard(v, open.length > 1 && v.id === state.current);
+  const rest = state.groups.filter(v => !v.open && !v.onTop);
   return [
-    // Bovenaan: alles voor de normale tabs.
+    // At the top: everything for normal tabs.
     open.length
-      ? el('button', { class: 'knop', title: T.naarNormaalUitleg, onclick: () => doe('normaal') }, T.naarNormaal)
-      : el('section', { class: 'nu geen' }, el('h1', {}, T.normaal), el('p', {}, T.normaalUitleg)),
-    n.open > 0 && el('button', { class: 'knop', title: T.verbergUitleg, onclick: () => doe('verberg') }, T.verberg(n.open)),
-    n.verborgen > 0 && el('button', { class: 'knop', title: T.toonUitleg, onclick: () => doe('toonNormaal') }, T.toon(n.verborgen)),
-    // Dan de groepen met 'altijd bovenaan', open of dicht, en daarna de andere open groepen.
-    staat.vakken.filter(v => v.boven).map(v => v.open ? blok(v) : regelDicht(v)),
-    open.filter(v => !v.boven).sort((a, b) => (b.id === staat.huidig) - (a.id === staat.huidig)).map(blok),
-    rest.length > 0 && el('h2', {}, open.length ? T.andereGroepen : T.groepen),
-    el('div', { class: 'vakken' }, rest.map(regelDicht)),
-    el('button', { class: 'knop', onclick: () => { scherm = 'instellingen'; teken(); scrollTo(0, 0); } }, T.aanpassen)
+      ? el('button', { class: 'button', title: T.toNormalHint, onclick: () => run('normal') }, T.toNormal)
+      : el('section', { class: 'current-group none' }, el('h1', {}, T.normal), el('p', {}, T.normalHint)),
+    n.open > 0 && el('button', { class: 'button', title: T.hideNormalHint, onclick: () => run('hideNormal') }, T.hideNormal(n.open)),
+    n.hidden > 0 && el('button', { class: 'button', title: T.showNormalHint, onclick: () => run('showNormal') }, T.showNormal(n.hidden)),
+    // Then the groups with onTop, open or parked, followed by the other open groups.
+    state.groups.filter(v => v.onTop).map(v => v.open ? card(v) : parkedRow(v)),
+    open.filter(v => !v.onTop).sort((a, b) => (b.id === state.current) - (a.id === state.current)).map(card),
+    rest.length > 0 && el('h2', {}, open.length ? T.otherGroups : T.groups),
+    el('div', { class: 'groups' }, rest.map(parkedRow)),
+    el('button', { class: 'button', onclick: () => { screen = 'settings'; render(); scrollTo(0, 0); } }, T.edit)
   ].flat(2).filter(Boolean);
 }
 
-// ---- Instellingen: elke wijziging wordt meteen bewaard, zonder het scherm te hertekenen ----
-let straks = null, straksKlok;
-function later(fn) { clearTimeout(straksKlok); straks = fn; straksKlok = setTimeout(nu, 250); }
-function nu() { clearTimeout(straksKlok); const fn = straks; straks = null; return fn?.(); }
-addEventListener('pagehide', nu);
+// ---- Settings: every change is saved immediately, without redrawing the screen ----
+let pending = null, pendingTimer;
+function saveSoon(fn) { clearTimeout(pendingTimer); pending = fn; pendingTimer = setTimeout(flush, 250); }
+function flush() { clearTimeout(pendingTimer); const fn = pending; pending = null; return fn?.(); }
+addEventListener('pagehide', flush);
 
-function instGroep(v, i, vakken) {
-  const melding = el('p', { class: 'veldfout breed', role: 'alert', hidden: true });
-  const zeg = tekst => { melding.textContent = tekst || ''; melding.hidden = !tekst; };
-  const wijzig = velden => vraag('wijzig', { vak: v.id, velden }).then(goed => { if (goed) Object.assign(v, velden); return goed; }, e => { zeg(T.mislukt + e.message); return true; });
-  const hex = el('input', { type: 'text', value: v.kleur, maxlength: 7, spellcheck: 'false', 'aria-label': T.hexcode(v.naam), onchange: e => {
+function groupSettings(v, i, groups) {
+  const notice = el('p', { class: 'field-error wide', role: 'alert', hidden: true });
+  const showNotice = text => { notice.textContent = text || ''; notice.hidden = !text; };
+  const updateGroup = fields => send('updateGroup', { group: v.id, fields }).then(accepted => { if (accepted) Object.assign(v, fields); return accepted; }, e => { showNotice(T.failed + e.message); return true; });
+  const hex = el('input', { type: 'text', value: v.color, maxlength: 7, spellcheck: 'false', 'aria-label': T.hexCode(v.name), onchange: e => {
     const h = e.target.value.trim().replace(/^#?/, '#').toUpperCase();
-    if (!/^#[0-9A-F]{6}$/.test(h)) return zeg(T.hexFout);
-    zeg(); hex.value = kleur.value = h; wijzig({ kleur: h });
+    if (!/^#[0-9A-F]{6}$/.test(h)) return showNotice(T.hexError);
+    showNotice(); hex.value = color.value = h; updateGroup({ color: h });
   } });
-  const kleur = el('input', { type: 'color', value: v.kleur, title: T.kleurKiezen, 'aria-label': T.kleurkiezer(v.naam), oninput: e => { hex.value = e.target.value.toUpperCase(); }, onchange: e => { zeg(); wijzig({ kleur: e.target.value.toUpperCase() }); } });
-  const groep = el('select', { 'aria-label': T.kleurTabbalk(v.naam), onchange: e => wijzig({ chrome: e.target.value }) },
-    Object.entries(T.kleuren).map(([k, n]) => el('option', { value: k }, n)));
-  groep.value = v.chrome;
-  const vol = staat.vakken[i].tabs.length || staat.vakken[i].open;
-  const weg = !vol && v.id !== 'algemeen' && el('button', { class: 'knop breed', onclick: () => { nu(); vakken.splice(i, 1); doe('vakken', { vakken }); } }, T.verwijder(v.naam));
-  // Bewaart al tijdens het typen, zodat een naam niet verloren gaat als de zijbalk dichtgaat.
-  const bewaarNaam = async af => {
-    const n = naam.value.trim();
-    if (n === v.naam) return zeg();
-    const goed = n && await wijzig({ naam: n });
-    if (goed) { zeg(); if (weg) weg.textContent = T.verwijder(n); }
-    else if (af) { zeg(n ? T.naamDubbel : T.naamLeeg); if (v.naam !== begin) await wijzig({ naam: begin }); } // geen half getypte naam laten staan
-    if (af) begin = v.naam;
+  const color = el('input', { type: 'color', value: v.color, title: T.chooseColor, 'aria-label': T.colorPicker(v.name), oninput: e => { hex.value = e.target.value.toUpperCase(); }, onchange: e => { showNotice(); updateGroup({ color: e.target.value.toUpperCase() }); } });
+  const barSelect = el('select', { 'aria-label': T.tabBarColor(v.name), onchange: e => updateGroup({ barColor: e.target.value }) },
+    Object.entries(T.colors).map(([k, n]) => el('option', { value: k }, n)));
+  barSelect.value = v.barColor;
+  const inUse = state.groups[i].tabs.length || state.groups[i].open;
+  const deleteButton = !inUse && v.id !== 'general' && el('button', { class: 'button wide', onclick: () => { flush(); groups.splice(i, 1); run('setGroups', { groups }); } }, T.deleteGroup(v.name));
+  // Saves while typing, so a name is not lost when the side panel closes.
+  const saveName = async finished => {
+    const n = name.value.trim();
+    if (n === v.name) return showNotice();
+    const accepted = n && await updateGroup({ name: n });
+    if (accepted) { showNotice(); if (deleteButton) deleteButton.textContent = T.deleteGroup(n); }
+    else if (finished) { showNotice(n ? T.nameTaken : T.nameEmpty); if (v.name !== original) await updateGroup({ name: original }); } // do not leave a half-typed name
+    if (finished) original = v.name;
   };
-  let begin = v.naam;
-  const naam = el('input', { type: 'text', value: v.naam, class: 'breed', maxlength: 30, 'aria-label': T.naamGroep, oninput: () => later(() => bewaarNaam(false)), onchange: () => { straks = null; bewaarNaam(true); } });
-  return el('section', { class: 'inst' }, kleur, naam, hex, groep, melding,
-    ['altijd', 'boven'].map(k => el('label', { class: 'open breed' },
-      el('input', { type: 'checkbox', checked: !!v[k], 'aria-label': `${v.naam}: ${T[k].toLowerCase()}`, onchange: e => wijzig({ [k]: e.target.checked }) }), T[k])),
-    weg);
+  let original = v.name;
+  const name = el('input', { type: 'text', value: v.name, class: 'wide', maxlength: 30, 'aria-label': T.groupName, oninput: () => saveSoon(() => saveName(false)), onchange: () => { pending = null; saveName(true); } });
+  return el('section', { class: 'settings' }, color, name, hex, barSelect, notice,
+    ['keepOpen', 'onTop'].map(k => el('label', { class: 'option wide' },
+      el('input', { type: 'checkbox', checked: !!v[k], 'aria-label': `${v.name}: ${T[k].toLowerCase()}`, onchange: e => updateGroup({ [k]: e.target.checked }) }), T[k])),
+    deleteButton);
 }
 
-function schermInstellingen() {
-  const vakken = staat.vakken.map(({ id, naam, kleur, chrome, altijd, boven }) => ({ id, naam, kleur, chrome, ...(altijd && { altijd }), ...(boven && { boven }) }));
-  const taal = el('select', { onchange: async e => { const t = e.target.value; await nu(); doe('taal', { taal: t }); } },
-    el('option', { value: 'nl' }, 'Nederlands'), el('option', { value: 'en' }, 'English'));
-  taal.value = staat.taal;
+function settingsScreen() {
+  const groups = state.groups.map(({ id, name, color, barColor, keepOpen, onTop }) => ({ id, name, color, barColor, ...(keepOpen && { keepOpen }), ...(onTop && { onTop }) }));
+  const langSelect = el('select', { onchange: async e => { const t = e.target.value; await flush(); run('setLanguage', { lang: t }); } },
+    el('option', { value: 'en' }, 'English'), el('option', { value: 'nl' }, 'Nederlands'));
+  langSelect.value = state.lang;
   return [
-    el('h1', {}, T.instKop),
-    el('label', { class: 'taal' }, el('span', {}, 'Taal / Language'), taal),
-    el('p', { class: 'zacht' }, T.instKleur),
-    el('p', { class: 'zacht' }, T.instVinkjes),
-    ...vakken.map((v, i) => instGroep(v, i, vakken)),
-    el('button', { class: 'knop', onclick: async () => {
-      await nu();
-      let n = 1; while (vakken.some(x => x.naam === T.nieuweGroep(n))) n++;
-      vakken.push({ id: 'vak' + Date.now(), naam: T.nieuweGroep(n), ...nieuweKleur(vakken) }); doe('vakken', { vakken });
-    } }, T.toevoegen),
-    el('section', { class: 'melding' }, el('label', { class: 'schakel' },
-      el('input', { type: 'checkbox', checked: !!staat.inst.icoontjes, onchange: async e => {
-        const aan = e.target.checked;
-        const mag = !aan || await chrome.permissions.request({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
-        await doe('icoontjes', { aan: aan && mag });
+    el('h1', {}, T.settingsTitle),
+    el('label', { class: 'language' }, el('span', {}, 'Language / Taal'), langSelect),
+    el('p', { class: 'muted' }, T.settingsColorHint),
+    el('p', { class: 'muted' }, T.settingsOptionsHint),
+    ...groups.map((v, i) => groupSettings(v, i, groups)),
+    el('button', { class: 'button', onclick: async () => {
+      await flush();
+      let n = 1; while (groups.some(x => x.name === T.newGroup(n))) n++;
+      groups.push({ id: 'group' + Date.now(), name: T.newGroup(n), ...nextColor(groups) }); run('setGroups', { groups });
+    } }, T.addGroup),
+    el('section', { class: 'notice' }, el('label', { class: 'switch' },
+      el('input', { type: 'checkbox', checked: !!state.settings.colorIcons, onchange: async e => {
+        const on = e.target.checked;
+        const allowed = !on || await chrome.permissions.request({ origins: ['https://*/*', 'http://*/*'] }).catch(() => false);
+        await run('setColorIcons', { on: on && allowed });
       } }),
-      el('span', {}, el('b', {}, T.icoontjes), el('br'), el('span', { class: 'zacht' }, T.icoontjesUitleg)))),
-    el('div', { class: 'onder' }, el('button', { class: 'knop vol', onclick: async () => { await nu(); scherm = 'vakken'; await laad(); scrollTo(0, 0); } }, T.klaar))
+      el('span', {}, el('b', {}, T.colorIcons), el('br'), el('span', { class: 'muted' }, T.colorIconsHint)))),
+    el('div', { class: 'footer' }, el('button', { class: 'button primary', onclick: async () => { await flush(); screen = 'groups'; await load(); scrollTo(0, 0); } }, T.done))
   ];
 }
 
-function teken() {
-  if (!staat) { if (fout) app.replaceChildren(el('p', { class: 'fout', role: 'alert' }, fout)); return; }
+function render() {
+  if (!state) { if (error) app.replaceChildren(el('p', { class: 'error', role: 'alert' }, error)); return; }
   const y = scrollY;
-  const inhoud = { vakken: schermVakken, instellingen: schermInstellingen }[scherm]();
-  app.replaceChildren(...(fout ? [el('p', { class: 'fout', role: 'alert' }, fout)] : []), ...inhoud);
+  const content = { groups: groupsScreen, settings: settingsScreen }[screen]();
+  app.replaceChildren(...(error ? [el('p', { class: 'error', role: 'alert' }, error)] : []), ...content);
   scrollTo(0, y);
 }
 
-let wacht;
+let refreshTimer;
 chrome.runtime.onMessage.addListener(m => {
-  if (m?.type !== 'ververs' || bezig || scherm === 'instellingen') return; // een open kleurkiezer niet onderbreken
-  // Niet hertekenen terwijl er een keuzelijst of tekstveld in gebruik is.
-  clearTimeout(wacht);
-  wacht = setTimeout(function probeer() {
-    if (/^(SELECT|INPUT)$/.test(document.activeElement?.tagName) && document.hasFocus()) { wacht = setTimeout(probeer, 1000); return; }
-    laad();
+  if (m?.type !== 'refresh' || busy || screen === 'settings') return; // do not interrupt an open colour picker
+  // Do not redraw while a dropdown or text field is in use.
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(function attempt() {
+    if (/^(SELECT|INPUT)$/.test(document.activeElement?.tagName) && document.hasFocus()) { refreshTimer = setTimeout(attempt, 1000); return; }
+    load();
   }, 150);
 });
-chrome.storage.local.get({ ingeklapt: [] }).then(d => { ingeklapt = new Set(d.ingeklapt); }).catch(() => {}).then(laad);
+chrome.storage.local.get({ collapsed: [] }).then(d => { collapsed = new Set(d.collapsed); }).catch(() => {}).then(load);
