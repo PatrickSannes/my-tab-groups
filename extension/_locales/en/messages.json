@@ -1,11 +1,11 @@
 {
-  "naam": {
+  "name": {
     "message": "My tab groups"
   },
-  "uitleg": {
+  "description": {
     "message": "One tab group open at a time. All tabs in a group are remembered and come back with one click."
   },
-  "actie": {
+  "action": {
     "message": "Open My tab groups"
   }
 }
