@@ -25,7 +25,9 @@ export const TEXTS = {
     tabBarColor: n => `Tab bar colour of ${n}`, chooseColor: 'Choose colour', colorPicker: n => `Colour picker for ${n}`,
     groupName: 'Group name', nameEmpty: 'Enter a name. Until then the old name is kept.', nameTaken: 'There is already a group with this name. Choose another one.',
     keepOpen: 'Can stay open', onTop: 'Always on top', deleteGroup: n => `Delete ${n}`, newGroup: n => `New group ${n}`, addGroup: 'Add group',
-    colorIcons: 'Colour the icons in the tabs', colorIconsHint: 'Gives every tab the exact group colour. Chrome will ask whether the plugin may change web pages. It does not work for PDFs.',
+    colorIcons: 'Colour the icons in the tabs', colorIconsHint: 'Gives every tab the exact group colour. Chrome will ask whether the extension may change web pages. It does not work for PDFs.',
+    backup: 'Export and import', backupHint: 'Export saves your groups and tabs to a file. Import adds them again, on this computer or another one. Nothing is deleted. Open groups are parked first.',
+    exportFile: 'Export', importFile: 'Import', importDone: (g, t) => `Imported: ${g} ${g === 1 ? 'group' : 'groups'}, ${t} new ${t === 1 ? 'tab' : 'tabs'}.`, importError: 'This is not an export from My tab groups. Nothing has changed.',
     done: 'Done'
   },
   nl: {
@@ -54,6 +56,8 @@ export const TEXTS = {
     groupName: 'Naam van de groep', nameEmpty: 'Vul een naam in. Tot die tijd blijft de oude naam staan.', nameTaken: 'Er is al een groep met deze naam. Kies een andere.',
     keepOpen: 'Mag open blijven', onTop: 'Altijd bovenaan', deleteGroup: n => `${n} verwijderen`, newGroup: n => `Nieuwe groep ${n}`, addGroup: 'Groep toevoegen',
     colorIcons: 'Icoontjes in de tabs kleuren', colorIconsHint: "Geeft elke tab de exacte groepskleur. Chrome vraagt hiervoor of de plugin webpagina's mag aanpassen. Bij pdf's werkt het niet.",
+    backup: 'Exporteren en importeren', backupHint: 'Exporteren bewaart je groepen en tabs in een bestand. Importeren voegt ze weer toe, op deze computer of een andere. Er wordt niets verwijderd. Open groepen worden eerst geparkeerd.',
+    exportFile: 'Exporteren', importFile: 'Importeren', importDone: (g, t) => `Geïmporteerd: ${g} ${g === 1 ? 'groep' : 'groepen'}, ${t} nieuwe ${t === 1 ? 'tab' : 'tabs'}.`, importError: 'Dit is geen export van Mijn tabgroepen. Er is niets veranderd.',
     done: 'Klaar'
   }
 };

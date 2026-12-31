@@ -166,6 +166,33 @@ function groupSettings(v, i, groups) {
     deleteButton);
 }
 
+// ---- Export and import ----
+let backupNote = '';
+async function exportFile() {
+  await flush();
+  const file = await run('exportData');
+  if (!file) return;
+  const now = new Date(), day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+  el('a', { href: url, download: `my-tab-groups-${day}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+async function importFile(file) {
+  if (!file) return;
+  await flush();
+  const content = await file.text().then(JSON.parse).catch(() => null);
+  const done = await run('importData', { file: content });
+  if (error) return;
+  backupNote = done ? T.importDone(done.groups, done.tabs) : T.importError;
+  render();
+}
+function backupSection() {
+  const picker = el('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': T.importFile, onchange: e => importFile(e.target.files[0]) });
+  return el('section', { class: 'notice' }, el('b', {}, T.backup), el('p', { class: 'muted' }, T.backupHint),
+    el('div', { class: 'buttons' }, el('button', { class: 'button', onclick: exportFile }, T.exportFile), el('button', { class: 'button', onclick: () => picker.click() }, T.importFile)), picker,
+    backupNote && el('p', { role: 'status' }, backupNote));
+}
+
 function settingsScreen() {
   const groups = state.groups.map(({ id, name, color, barColor, keepOpen, onTop }) => ({ id, name, color, barColor, ...(keepOpen && { keepOpen }), ...(onTop && { onTop }) }));
   const langSelect = el('select', { onchange: async e => { const t = e.target.value; await flush(); run('setLanguage', { lang: t }); } },
@@ -189,7 +216,8 @@ function settingsScreen() {
         await run('setColorIcons', { on: on && allowed });
       } }),
       el('span', {}, el('b', {}, T.colorIcons), el('br'), el('span', { class: 'muted' }, T.colorIconsHint)))),
-    el('div', { class: 'footer' }, el('button', { class: 'button primary', onclick: async () => { await flush(); screen = 'groups'; await load(); scrollTo(0, 0); } }, T.done))
+    backupSection(),
+    el('div', { class: 'footer' }, el('button', { class: 'button primary', onclick: async () => { await flush(); backupNote = ''; screen = 'groups'; await load(); scrollTo(0, 0); } }, T.done))
   ];
 }
 

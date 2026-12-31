@@ -84,6 +84,7 @@ input[type=color]:hover { border-color: var(--accent); }
 @media (prefers-color-scheme: dark) { .field-error { color: #ff9d94; } }
 .settings .option { display: flex; gap: 8px; align-items: center; padding: 2px 0; cursor: pointer; }
 .settings .option input { margin: 0; width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 label.switch { display: flex; gap: 10px; align-items: flex-start; }
 label.switch input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
 .error { background: #b3261e; color: #fff; border-radius: 10px; padding: 10px 12px; }

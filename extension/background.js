@@ -420,7 +420,49 @@ async function move({ from, to, tabId, index }) {
   await save();
 }
 
+// ---- Export and import ----
+async function exportData() {
+  await save(); // include the current tabs of open groups
+  const d = await data();
+  return { app: 'my-tab-groups', version: 1, exported: new Date().toISOString(), lang: pickLanguage(d.settings), groups: d.groups, saved: d.saved, recent: d.recent };
+}
+
+// Adds the groups and tabs from an export. Nothing is deleted. The file may come from anywhere, so every field is checked.
+async function importData(file) {
+  if (file?.app !== 'my-tab-groups' || !Array.isArray(file.groups)) return false;
+  for (const id of Object.keys(await findOpenGroups((await data()).groups))) await park(id);
+  const d = await data(), done = { groups: 0, tabs: 0 };
+  const tabsOf = (lists, id) => (Array.isArray(lists?.[id]) ? lists[id] : [])
+    .filter(t => typeof t?.url === 'string' && canRestore(t.url)).map(t => ({ url: t.url, title: String(t.title || t.url).slice(0, 500), last: t.last === true || undefined }));
+  for (const g of file.groups) {
+    const name = String(g?.name || '').trim().slice(0, 30);
+    if (!/^[a-z][\w-]{0,40}$/i.test(g?.id) || g.id in {} || !name || NORMAL_TITLES.includes(name)) continue;
+    let group = d.groups.find(v => v.id === g.id) || d.groups.find(v => v.name === name);
+    if (!group) d.groups.push(group = { id: g.id, name, color: '#6B7280', barColor: 'grey' });
+    if (!d.groups.some(v => v !== group && v.name === name)) group.name = name;
+    if (/^#[0-9A-F]{6}$/i.test(g.color)) group.color = g.color;
+    if (Object.hasOwn(TEXTS.en.colors, g.barColor)) group.barColor = g.barColor;
+    for (const k of ['keepOpen', 'onTop']) if (g[k] === true) group[k] = true; else delete group[k];
+    const list = d.saved[group.id] = d.saved[group.id] || [], hadLast = list.some(x => x.last);
+    for (const t of tabsOf(file.saved, g.id)) {
+      if (list.some(x => x.url === t.url)) continue;
+      if (hadLast) delete t.last;
+      list.push(t); done.tabs++;
+    }
+    const recent = d.recent[group.id] || [];
+    d.recent[group.id] = [...recent, ...tabsOf(file.recent, g.id).filter(t => !recent.some(x => x.url === t.url)).map(({ url, title }) => ({ url, title }))].slice(0, MAX_RECENT);
+    done.groups++;
+  }
+  if (Object.hasOwn(TEXTS, file.lang)) d.settings.lang = file.lang;
+  await local.set({ groups: d.groups, saved: d.saved, recent: d.recent, settings: d.settings });
+  await setButtonTitle();
+  notifyPanel();
+  return done;
+}
+
 const ACTIONS = {
+  exportData,
+  importData: m => importData(m.file),
   getState,
   open: m => openGroup(m.group, m.index),
   park: m => park(m.group),
