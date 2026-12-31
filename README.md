@@ -1,8 +1,6 @@
-# Mijn tabgroepen / My tab groups
+# My tab groups
 
 A Chrome extension that keeps your tabs organised in tab groups. You work in one group at a time. All its tabs are remembered and come back with one click.
-
-*Nederlands: een Chrome-extensie die je tabs per groep ordent en onthoudt. De zijbalk is in het Nederlands en Engels.*
 
 ## What it does
 
@@ -12,7 +10,7 @@ A Chrome extension that keeps your tabs organised in tab groups. You work in one
 - **Normal Chrome:** one button parks everything. You can also hide your normal tabs without closing them.
 - **Recently closed:** restore a tab you closed by accident, or remove it from the list.
 - **Your own names and colours:** rename groups, choose colours and keep a group on top.
-- **Dutch and English.**
+- **Two languages:** the side panel is available in English and Dutch.
 
 You start with two groups, General and Private. Add your own for each subject, project or hobby.
 
